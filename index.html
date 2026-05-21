@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>야간 안전 서비스 - 제철디저트 및 편의점 지도</title>
+
+  <style>
+    /* 기본 설정 */
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      font-family: Arial, sans-serif;
+    }
+
+    body {
+      width: 100%;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* 전체 레이아웃 */
+    .container {
+      display: flex;
+      width: 100%;
+      height: 100vh;
+    }
+
+    /* 왼쪽 패널 */
+    .sidebar {
+      width: 35%;
+      min-width: 320px;
+      background-color: #f7f7f7;
+      border-right: 1px solid #ddd;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* 탭 메뉴 스타일 */
+    .tab-menu {
+      display: flex;
+      background-color: #eee;
+      border-bottom: 1px solid #ddd;
+    }
+
+    .tab-button {
+      flex: 1;
+      padding: 15px;
+      border: none;
+      background: none;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      color: #555;
+      transition: 0.3s;
+    }
+
+    .tab-button.active {
+      background-color: white;
+      color: #333;
+      border-bottom: 3px solid #ffcd00;
+    }
+
+    /* 검색 영역 패딩 조절 */
+    .search-area {
+      padding: 20px 20px 10px 20px;
+    }
+
+    .search-box {
+      display: flex;
+      gap: 10px;
+    }
+
+    .search-box input {
+      flex: 1;
+      padding: 12px;
+      border: 1px solid #ccc;
+      border-radius: 8px;
+      font-size: 16px;
+    }
+
+    .search-box button {
+      padding: 12px 18px;
+      border: none;
+      border-radius: 8px;
+      background-color: #ffcd00;
+      cursor: pointer;
+      font-weight: bold;
+    }
+
+    .search-box button:hover {
+      background-color: #f2c400;
+    }
+
+    /* 검색 결과 리스트 영역 scroll */
+    .result-container {
+      flex: 1;
+      overflow-y: auto;
+      padding: 0 20px 20px 20px;
+    }
+
+    .result-list {
+      list-style: none;
+    }
+
+    .result-item {
+      background-color: white;
+      border: 1px solid #ddd;
+      border-radius: 10px;
+      padding: 15px;
+      margin-bottom: 12px;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+
+    .result-item:hover {
+      background-color: #fff7d6;
+    }
+
+    .place-name {
+      font-size: 17px;
+      font-weight: bold;
+      margin-bottom: 8px;
+    }
+
+    .place-address {
+      font-size: 14px;
+      color: #555;
+      margin-bottom: 5px;
+    }
+
+    .place-phone {
+      font-size: 13px;
+      color: #888;
+    }
+
+    /* 오른쪽 지도 */
+    #map {
+      flex: 1;
+      height: 100%;
+    }
+
+    /* 커스텀 인포윈도우 스타일 */
+    .custom-infowindow {
+      padding: 10px;
+      background: white;
+      border-radius: 8px;
+      border: 1px solid #ccc;
+      box-shadow: 0px 2px 6px rgba(0,0,0,0.2);
+      font-size: 13px;
+      min-width: 200px;
+    }
+    .custom-infowindow .title {
+      font-size: 14px;
+      font-weight: bold;
+      margin-bottom: 5px;
+      color: #333;
+    }
+    .custom-infowindow .phone {
+      color: #666;
+      margin-bottom: 8px;
+    }
+    .custom-infowindow .link {
+      color: #0066ff;
+      text-decoration: none;
+      font-weight: bold;
+    }
+
+    /* 모바일 대응 */
+    @media (max-width: 768px) {
+      .container {
+        flex-direction: column;
+      }
+
+      .sidebar {
+        width: 100%;
+        height: 45%;
+      }
+
+      #map {
+        height: 55%;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+
+    <div class="sidebar">
+      
+      <div class="tab-menu">
+        <button id="tabCafe" class="tab-button active" onclick="switchTab('CE7')">🥐 카페</button>
+        <button id="tabStore" class="tab-button" onclick="switchTab('CS2')">🏪 편의점</button>
+      </div>
+
+      <div class="search-area">
+        <div class="search-box">
+          <input
+            type="text"
+            id="keyword"
+            placeholder="동네 이름이나 장소를 검색하세요"
+          />
+          <button onclick="searchPlaces()">검색</button>
+        </div>
+      </div>
+
+      <div class="result-container">
+        <ul id="resultList" class="result-list"></ul>
+      </div>
+
+    </div>
+
+    <div id="map"></div>
+
+  </div>
+
+  <script
+    src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=7b2fd2eeba963b3ceecbbdefbcff7361&libraries=services&autoload=false">
+  </script>
+
+  <script>
+    // 지도 객체
+    let map;
+
+    // 장소 검색 서비스 객체
+    let placesService;
+
+    // 마커 배열
+    let markers = [];
+
+    // 현재 열려있는 인포윈도우 객체
+    let currentInfoWindow = null;
+
+    // 현재 선택된 카테고리 코드 (기본값: 카페 CE7)
+    let currentCategory = 'CE7'; 
+
+    // 마커 이미지 URL 설정
+    const markerImages = {
+      user: "https://t1.daumcdn.net/localimg/localimages/07/mapapidoc/blue_b.png",    // 현재 위치 (파란색)
+      CE7: "https://t1.daumcdn.net/localimg/localimages/07/mapapidoc/marker_red.png", // 카페 (핑크/레드 계열)
+      CS2: "https://t1.daumcdn.net/localimg/localimages/07/2018/pc/img/marker_spot.png" // 편의점 (노랑/기본 계열)
+    };
+
+    // 지도 초기화 함수
+    function initializeMap(latitude, longitude) {
+
+      // 현재 위치 좌표 생성
+      const currentPosition = new kakao.maps.LatLng(latitude, longitude);
+
+      // 지도 옵션
+      const mapOption = {
+        center: currentPosition,
+        level: 4
+      };
+
+      // 지도 생성
+      map = new kakao.maps.Map(document.getElementById("map"), mapOption);
+
+      // 장소 검색 서비스 생성
+      placesService = new kakao.maps.services.Places();
+
+      // 현재 위치 마커 생성 (파란색 큰 마커 이미지 적용)
+      const userMarkerSize = new kakao.maps.Size(35, 35);
+      const userMarkerImage = new kakao.maps.MarkerImage(markerImages.user, userMarkerSize);
+      
+      const currentMarker = new kakao.maps.Marker({
+        position: currentPosition,
+        map: map,
+        image: userMarkerImage
+      });
+
+      // 현재 위치 인포윈도우
+      const infoWindow = new kakao.maps.InfoWindow({
+        content: "<div style='padding:6px; font-size:12px; text-align:center;'>내 현재 위치</div>"
+      });
+
+      infoWindow.open(map, currentMarker);
+    }
+
+    // 탭 전환 함수
+    function switchTab(categoryCode) {
+      currentCategory = categoryCode;
+      
+      // 버튼 활성화 스타일 제어
+      document.getElementById('tabCafe').classList.remove('active');
+      document.getElementById('tabStore').classList.remove('active');
+      
+      if(categoryCode === 'CE7') {
+        document.getElementById('tabCafe').classList.add('active');
+      } else {
+        document.getElementById('tabStore').classList.add('active');
+      }
+
+      // 기존 검색 결과 및 마커 제거 후 새로 검색 실행 (입력값이 있을 때만)
+      removeMarkers();
+      if (currentInfoWindow) currentInfoWindow.close();
+      document.getElementById("resultList").innerHTML = "";
+      
+      const keyword = document.getElementById("keyword").value.trim();
+      if (keyword) {
+        searchPlaces();
+      }
+    }
+
+    // 장소 검색 함수
+    function searchPlaces() {
+      const keyword = document.getElementById("keyword").value.trim();
+
+      if (!keyword) {
+        alert("검색어를 입력해주세요. (예: 홍대, 강남역 등)");
+        return;
+      }
+
+      // 기존 인포윈도우 닫기
+      if (currentInfoWindow) {
+        currentInfoWindow.close();
+      }
+
+      // 카테고리 그룹 코드를 포함하여 검색 조건 설정
+      placesService.keywordSearch(
+        keyword,
+        placesSearchCallback,
+        {
+          location: map.getCenter(),
+          category_group_code: currentCategory // 현재 선택된 탭의 카테고리만 검색
+        }
+      );
+    }
+
+    // 검색 결과 콜백 함수
+    function placesSearchCallback(data, status) {
+
+      if (status !== kakao.maps.services.Status.OK) {
+        alert("해당 구역에 조건에 맞는 검색 결과가 없습니다.");
+        return;
+      }
+
+      // 기존 마커 제거
+      removeMarkers();
+
+      const resultList = document.getElementById("resultList");
+      resultList.innerHTML = "";
+
+      const bounds = new kakao.maps.LatLngBounds();
+
+      data.forEach((place) => {
+        const position = new kakao.maps.LatLng(place.y, place.x);
+
+        // 카테고리에 맞는 마커 이미지 설정 (크기 24x35)
+        const markerSize = new kakao.maps.Size(24, 35);
+        const markerImage = new kakao.maps.MarkerImage(markerImages[currentCategory], markerSize);
+
+        // 마커 생성
+        const marker = new kakao.maps.Marker({
+          map: map,
+          position: position,
+          image: markerImage
+        });
+
+        markers.push(marker);
+        bounds.extend(position);
+
+        // 리스트 아이템 생성
+        const item = document.createElement("li");
+        item.className = "result-item";
+        item.innerHTML = `
+          <div class="place-name">${place.place_name}</div>
+          <div class="place-address">${place.address_name}</div>
+          <div class="place-phone">${place.phone || "전화번호 없음"}</div>
+        `;
+
+        // 커스텀 말풍선(InfoWindow) 컨텐츠 동적 생성
+        const infoWindowContent = `
+          <div class="custom-infowindow">
+            <div class="title">${place.place_name}</div>
+            <div class="phone">📞 ${place.phone || "전화번호 없음"}</div>
+            <a href="${place.place_url}" target="_blank" class="link">상세보기 (카카오맵) ↗</a>
+          </div>
+        `;
+
+        const infoWindow = new kakao.maps.InfoWindow({
+          content: infoWindowContent,
+          removable: true
+        });
+
+        // 마커 클릭 이벤트 등록
+        kakao.maps.event.addListener(marker, 'click', () => {
+          if (currentInfoWindow) currentInfoWindow.close();
+          infoWindow.open(map, marker);
+          currentInfoWindow = infoWindow;
+          map.setCenter(position);
+        });
+
+        // 리스트 아이템 클릭 이벤트 등록
+        item.addEventListener("click", () => {
+          if (currentInfoWindow) currentInfoWindow.close();
+          map.setCenter(position);
+          infoWindow.open(map, marker);
+          currentInfoWindow = infoWindow;
+        });
+
+        resultList.appendChild(item);
+      });
+
+      map.setBounds(bounds);
+    }
+
+    // 마커 제거 함수
+    function removeMarkers() {
+      markers.forEach((marker) => {
+        marker.setMap(null);
+      });
+      markers = [];
+    }
+
+    // 현재 위치 가져오기 함수
+    function getCurrentLocation() {
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (position) => {
+            const latitude = position.coords.latitude;
+            const longitude = position.coords.longitude;
+            initializeMap(latitude, longitude);
+          },
+          (error) => {
+            console.error(error);
+            // 기본 위치(서울시청)
+            initializeMap(37.5665, 126.9780);
+            alert("위치 권한이 거부되어 기본 위치로 표시됩니다.");
+          }
+        );
+      } else {
+        initializeMap(37.5665, 126.9780);
+        alert("브라우저가 위치 정보를 지원하지 않습니다.");
+      }
+    }
+
+    // 카카오맵 SDK 로드 완료 후 실행
+    kakao.maps.load(() => {
+      getCurrentLocation();
+    });
+
+    // 엔터키 검색 기능
+    document.addEventListener("DOMContentLoaded", () => {
+      const keywordInput = document.getElementById("keyword");
+      keywordInput.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          searchPlaces();
+        }
+      });
+    });
+  </script>
+
+</body>
+</html>
